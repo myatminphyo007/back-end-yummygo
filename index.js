@@ -13,6 +13,7 @@ import reviewRoutes from "./routes/reviewRoutes.js"
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js"
 import statsRoutes from "./routes/statsRoutes.js"
 import notificationRoutes from "./routes/notificationRoutes.js"
+import crowdRoutes from "./routes/crowdRoutes.js"
 
 dns.setServers(["8.8.8.8", "8.8.4.4"])
 
@@ -33,6 +34,7 @@ app.use("/api/reservations", reservationRoutes)
 app.use("/api/reviews", reviewRoutes)
 app.use("/api/stats", statsRoutes)
 app.use("/api/notifications", notificationRoutes)
+app.use("/api/crowd", crowdRoutes)
 
 // 3. error handlers LAST
 app.use(notFound)
