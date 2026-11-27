@@ -1,4 +1,5 @@
 import asyncHandler from "express-async-handler"
+import mongoose from "mongoose"
 import Reservation from "../models/Reservation.js"
 import Shop from "../models/Shop.js"
 import Review from "../models/Review.js"
@@ -26,6 +27,12 @@ const OUTFITS = [
     { key: "santa", stat: "coupons", need: 1 }, // fill a stamp card, get a free coupon
     { key: "kimono", stat: "reservations", need: 5 }, // make 5 reservations
 ]
+
+// mood: how long ago the visitor finished a visit at any stall
+// DAY is one "day" in milliseconds. For the demo set it to 60 * 1000 (one minute)
+const DAY = 24 * 60 * 60 * 1000
+const HAPPY_UNTIL = 3 // up to 3 days: happy
+const SLEEPY_FROM = 8 // 8 days or more: sleepy (in between: normal)
 
 const MAX_NAME = 12
 const NOT_COUNTED = ["cancelled", "declined"]
@@ -58,8 +65,21 @@ const getStats = async (userId) => {
     return { stamps, shops, reviews, preorder, coupons, reservations }
 }
 
+// happy / normal / sleepy. Somebody who never visited stays normal
+const getMood = async (userId) => {
+    const last = await Reservation.findOne({ user: userId, status: "completed" })
+        .sort({ updatedAt: -1 })
+        .select("updatedAt")
+    if (!last) return "normal"
+
+    const days = (Date.now() - new Date(last.updatedAt).getTime()) / DAY
+    if (days <= HAPPY_UNTIL) return "happy"
+    if (days >= SLEEPY_FROM) return "sleepy"
+    return "normal"
+}
+
 const buildPet = async (user) => {
-    const stats = await getStats(user._id)
+    const [stats, mood] = await Promise.all([getStats(user._id), getMood(user._id)])
 
     let stageIndex = 0
     STAGES.forEach((s, i) => {
@@ -90,6 +110,7 @@ const buildPet = async (user) => {
         name: user.petName || "",
         gender: user.petGender || "",
         outfit: canWear && unlockedKeys.includes(user.petOutfit) ? user.petOutfit : "",
+        mood: stage === "egg" ? "normal" : mood, // an egg has no mood
         stamps: stats.stamps,
         stage,
         stageIndex,
@@ -158,4 +179,36 @@ const updateMyPet = asyncHandler(async (req, res) => {
     res.status(200).json(await buildPet(user))
 })
 
-export { getMyPet, updateMyPet }
+// anybody who is logged in: the look of some visitors' mascots (for reviews, tickets, owner lists)
+const getLooks = asyncHandler(async (req, res) => {
+    const ids = [
+        ...new Set(
+            String(req.query.ids || "")
+                .split(",")
+                .map((id) => id.trim())
+                .filter((id) => mongoose.isValidObjectId(id))
+        ),
+    ].slice(0, 30)
+
+    const users = await User.find({ _id: { $in: ids }, role: "customer" }).select(
+        "petName petGender petOutfit"
+    )
+
+    const looks = {}
+    await Promise.all(
+        users.map(async (u) => {
+            const p = await buildPet(u)
+            looks[u._id] = {
+                name: p.name,
+                gender: p.gender,
+                outfit: p.outfit,
+                stage: p.stage,
+                mood: p.mood,
+            }
+        })
+    )
+
+    res.status(200).json(looks)
+})
+
+export { getMyPet, updateMyPet, getLooks }
