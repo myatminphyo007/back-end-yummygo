@@ -5,7 +5,10 @@ const userSchema = new mongoose.Schema({
     email: { type: String, required: true, unique: true, lowercase: true },
     password: { type: String, required: true },
     role: { type: String, enum: ["customer", "owner", "admin"], default: "customer" },
-    profileImage: { type: String, default: "" }
+    profileImage: { type: String, default: "" },
+    // the visitor's own growing mascot
+    petName: { type: String, default: "" },
+    petOutfit: { type: String, enum: ["", "spring", "summer", "autumn", "winter"], default: "" }
 }, { timestamps: true })
 
 const User = mongoose.model("User", userSchema)
