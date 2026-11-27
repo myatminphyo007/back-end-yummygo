@@ -8,7 +8,12 @@ const userSchema = new mongoose.Schema({
     profileImage: { type: String, default: "" },
     // the visitor's own growing mascot
     petName: { type: String, default: "" },
-    petOutfit: { type: String, enum: ["", "spring", "summer", "autumn", "winter"], default: "" }
+    petGender: { type: String, enum: ["", "boy", "girl"], default: "" },
+    petOutfit: {
+        type: String,
+        enum: ["", "spring", "summer", "autumn", "winter", "happi", "santa", "kimono", "witch", "graduation"],
+        default: "",
+    }
 }, { timestamps: true })
 
 const User = mongoose.model("User", userSchema)
