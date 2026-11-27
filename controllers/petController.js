@@ -191,7 +191,7 @@ const getLooks = asyncHandler(async (req, res) => {
     ].slice(0, 30)
 
     const users = await User.find({ _id: { $in: ids }, role: "customer" }).select(
-        "petName petGender petOutfit"
+        "petName petGender petOutfit profileImage"
     )
 
     const looks = {}
@@ -204,6 +204,7 @@ const getLooks = asyncHandler(async (req, res) => {
                 outfit: p.outfit,
                 stage: p.stage,
                 mood: p.mood,
+                profileImage: u.profileImage || "",
             }
         })
     )
