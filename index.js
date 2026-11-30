@@ -15,6 +15,7 @@ import statsRoutes from "./routes/statsRoutes.js"
 import notificationRoutes from "./routes/notificationRoutes.js"
 import crowdRoutes from "./routes/crowdRoutes.js"
 import petRoutes from "./routes/petRoutes.js"
+import { backfillLifetimeStamps } from "./utils/lifetimeStamps.js"
 
 dns.setServers(["8.8.8.8", "8.8.4.4"])
 
@@ -44,6 +45,12 @@ app.use(errorHandler)
 
 const PORT = process.env.PORT || 4000
 
-connectDB().then(() => {
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`))
-})
+connectDB()
+    .then(backfillLifetimeStamps)
+    .then(() => {
+        app.listen(PORT, () => console.log(`Server running on port ${PORT}`))
+    })
+    .catch((err) => {
+        console.error("Server startup error:", err.message)
+        process.exit(1)
+    })

@@ -604,20 +604,21 @@ const checkInReservation = asyncHandler(async (req, res) => {
         throw new Error("This is not your reservation")
     }
 
-    if (reservation.status !== "approved") {
+    const stampGiven = result === "completed" && shop.stampRally
+    const checkedIn = await Reservation.findOneAndUpdate(
+        { _id: reservation._id, status: "approved" },
+        { status: result, stampEarned: stampGiven },
+        { returnDocument: "after" }
+    )
+    if (!checkedIn) {
         res.status(400)
         throw new Error("Only confirmed reservations can be checked in")
     }
 
-    reservation.status = result
-    await reservation.save()
-
-    let stampGiven = false
     let progress = 0
     let couponCode = null
 
-    if (result === "completed" && shop.stampRally) {
-        stampGiven = true
+    if (stampGiven) {
         const issued = await issueCoupons(reservation.user, shop)
         progress = issued.progress
         couponCode = issued.newCoupons.length > 0 ? issued.newCoupons[0].code : null
@@ -656,7 +657,7 @@ const checkInReservation = asyncHandler(async (req, res) => {
     }
 
     res.status(200).json({
-        reservation,
+        reservation: checkedIn,
         stampGiven,
         progress,
         stampsNeeded: shop.stampsNeeded,

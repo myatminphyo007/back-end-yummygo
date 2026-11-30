@@ -6,6 +6,7 @@ import Slot from "../models/Slot.js"
 import Reservation from "../models/Reservation.js"
 import Review from "../models/Review.js"
 import Coupon from "../models/Coupon.js"
+import { deleteShopReservations } from "../utils/lifetimeStamps.js"
 
 const MAX_GALLERY = 3
 
@@ -168,7 +169,7 @@ const deleteMyShop = asyncHandler(async (req, res) => {
         Slot.deleteMany({ shop: shop._id }),
         Review.deleteMany({ shop: shop._id }),
         Coupon.deleteMany({ shop: shop._id }),
-        Reservation.deleteMany({ shop: shop._id }),
+        deleteShopReservations(shop._id),
     ])
 
     await shop.deleteOne()

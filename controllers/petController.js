@@ -1,10 +1,10 @@
 import asyncHandler from "express-async-handler"
 import mongoose from "mongoose"
 import Reservation from "../models/Reservation.js"
-import Shop from "../models/Shop.js"
 import Review from "../models/Review.js"
 import Coupon from "../models/Coupon.js"
 import User from "../models/User.js"
+import { countLifetimeStamps, lifetimeStampTotals } from "../utils/lifetimeStamps.js"
 
 // how many stamps each growth stage needs (change the numbers here)
 const STAGES = [
@@ -38,18 +38,9 @@ const MAX_NAME = 12
 const NOT_COUNTED = ["cancelled", "declined"]
 
 // the numbers behind the goals
-const getStats = async (userId) => {
-    const stalls = await Shop.find({ stampRally: true }).select("_id")
-
+const getStats = async (userId, stampTotal) => {
     const [stamps, shops, reviews, preorder, coupons, reservations] = await Promise.all([
-        // one stamp = one finished visit at a stall with a stamp rally
-        stalls.length === 0
-            ? 0
-            : Reservation.countDocuments({
-                  user: userId,
-                  status: "completed",
-                  shop: { $in: stalls.map((s) => s._id) },
-              }),
+        stampTotal ?? countLifetimeStamps(userId),
         // different stalls the visitor really went to
         Reservation.distinct("shop", { user: userId, status: "completed" }).then((a) => a.length),
         Review.countDocuments({ user: userId }),
@@ -78,8 +69,8 @@ const getMood = async (userId) => {
     return "normal"
 }
 
-const buildPet = async (user) => {
-    const [stats, mood] = await Promise.all([getStats(user._id), getMood(user._id)])
+const buildPet = async (user, stampTotal) => {
+    const [stats, mood] = await Promise.all([getStats(user._id, stampTotal), getMood(user._id)])
 
     let stageIndex = 0
     STAGES.forEach((s, i) => {
@@ -179,6 +170,70 @@ const updateMyPet = asyncHandler(async (req, res) => {
     res.status(200).json(await buildPet(user))
 })
 
+const petLook = ({ name, gender, outfit, stage, mood }) => ({ name, gender, outfit, stage, mood })
+
+const CUSTOMER_FIELDS = { name: 1, profileImage: 1, petName: 1, petGender: 1, petOutfit: 1 }
+
+const customerCard = async (customer, stampTotal) => {
+    const pet = await buildPet(customer, stampTotal)
+    return {
+        id: customer._id,
+        name: customer.name,
+        profileImage: customer.profileImage || "",
+        mascot: petLook(pet),
+        stamps: pet.stamps,
+    }
+}
+
+const getStampLeaderboard = asyncHandler(async (req, res) => {
+    const userId = req.user._id
+    const [ranking] = await Reservation.aggregate([
+        ...lifetimeStampTotals(),
+        { $lookup: {
+            from: User.collection.name,
+            localField: "_id",
+            foreignField: "_id",
+            pipeline: [
+                { $match: { role: "customer" } },
+                { $project: CUSTOMER_FIELDS },
+            ],
+            as: "customer",
+        } },
+        { $unwind: "$customer" },
+        { $setWindowFields: { sortBy: { stamps: -1 }, output: { rank: { $rank: {} } } } },
+        { $facet: {
+            leaders: [{ $sort: { rank: 1, _id: 1 } }, { $limit: 10 }],
+            mine: [{ $match: { _id: userId } }],
+        } },
+    ])
+
+    const leaders = await Promise.all(ranking.leaders.map(async ({ customer, stamps, rank }) => ({
+        ...await customerCard(customer, stamps),
+        rank,
+    })))
+    const myResult = ranking.mine[0]
+    const me = leaders.find((entry) => entry.id.equals(userId)) ?? {
+        ...await customerCard(req.user, myResult?.stamps ?? 0),
+        rank: myResult?.rank ?? null,
+    }
+
+    res.status(200).json({ leaders, me })
+})
+
+const getCustomerProfile = asyncHandler(async (req, res) => {
+    const { id } = req.params
+    const customer = mongoose.isObjectIdOrHexString(id)
+        ? await User.findOne({ _id: id, role: "customer" }).select(CUSTOMER_FIELDS)
+        : null
+
+    if (!customer) {
+        res.status(404)
+        throw new Error("Customer not found")
+    }
+
+    res.status(200).json(await customerCard(customer))
+})
+
 // anybody who is logged in: the look of some visitors' mascots (for reviews, tickets, owner lists)
 const getLooks = asyncHandler(async (req, res) => {
     const ids = [
@@ -199,11 +254,7 @@ const getLooks = asyncHandler(async (req, res) => {
         users.map(async (u) => {
             const p = await buildPet(u)
             looks[u._id] = {
-                name: p.name,
-                gender: p.gender,
-                outfit: p.outfit,
-                stage: p.stage,
-                mood: p.mood,
+                ...petLook(p),
                 profileImage: u.profileImage || "",
             }
         })
@@ -212,4 +263,4 @@ const getLooks = asyncHandler(async (req, res) => {
     res.status(200).json(looks)
 })
 
-export { getMyPet, updateMyPet, getLooks }
+export { getMyPet, updateMyPet, getLooks, getStampLeaderboard, getCustomerProfile }

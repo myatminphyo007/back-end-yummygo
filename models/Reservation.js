@@ -21,6 +21,7 @@ const reservationSchema = new mongoose.Schema(
             enum: ["pending", "approved", "offered", "completed", "noshow", "declined", "cancelled"],
             default: "pending",
         },
+        stampEarned: { type: Boolean },
         note: { type: String, default: "" },
         code: { type: String, unique: true, sparse: true },
         items: { type: [orderItemSchema], default: [] },
@@ -35,6 +36,8 @@ const reservationSchema = new mongoose.Schema(
     },
     { timestamps: true }
 )
+
+reservationSchema.index({ stampEarned: 1, user: 1 })
 
 const Reservation = mongoose.model("Reservation", reservationSchema)
 
