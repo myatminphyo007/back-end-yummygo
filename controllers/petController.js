@@ -35,6 +35,7 @@ const HAPPY_UNTIL = 3 // up to 3 days: happy
 const SLEEPY_FROM = 8 // 8 days or more: sleepy (in between: normal)
 
 const MAX_NAME = 12
+const LEADERBOARD_PAGE_SIZE = 10
 const NOT_COUNTED = ["cancelled", "declined"]
 
 // the numbers behind the goals
@@ -187,6 +188,21 @@ const customerCard = async (customer, stampTotal) => {
 
 const getStampLeaderboard = asyncHandler(async (req, res) => {
     const userId = req.user._id
+    const { cursor } = req.query
+    const pageStages = []
+
+    if (cursor !== undefined) {
+        const match = typeof cursor === "string" && /^([1-9]\d*):([a-f0-9]{24})$/i.exec(cursor)
+        const stamps = Number(match?.[1])
+        if (!Number.isSafeInteger(stamps)) {
+            res.status(400)
+            throw new Error("Invalid leaderboard cursor")
+        }
+
+        const id = new mongoose.Types.ObjectId(match[2])
+        pageStages.push({ $match: { $or: [{ stamps: { $lt: stamps } }, { stamps, _id: { $gt: id } }] } })
+    }
+
     const [ranking] = await Reservation.aggregate([
         ...lifetimeStampTotals(),
         { $lookup: {
@@ -202,12 +218,15 @@ const getStampLeaderboard = asyncHandler(async (req, res) => {
         { $unwind: "$customer" },
         { $setWindowFields: { sortBy: { stamps: -1 }, output: { rank: { $rank: {} } } } },
         { $facet: {
-            leaders: [{ $sort: { rank: 1, _id: 1 } }, { $limit: 10 }],
+            leaders: [...pageStages, { $sort: { stamps: -1, _id: 1 } }, { $limit: LEADERBOARD_PAGE_SIZE + 1 }],
             mine: [{ $match: { _id: userId } }],
         } },
     ])
 
-    const leaders = await Promise.all(ranking.leaders.map(async ({ customer, stamps, rank }) => ({
+    const page = ranking.leaders.slice(0, LEADERBOARD_PAGE_SIZE)
+    const last = page.at(-1)
+    const nextCursor = ranking.leaders.length > LEADERBOARD_PAGE_SIZE ? `${last.stamps}:${last._id}` : null
+    const leaders = await Promise.all(page.map(async ({ customer, stamps, rank }) => ({
         ...await customerCard(customer, stamps),
         rank,
     })))
@@ -217,7 +236,7 @@ const getStampLeaderboard = asyncHandler(async (req, res) => {
         rank: myResult?.rank ?? null,
     }
 
-    res.status(200).json({ leaders, me })
+    res.status(200).json({ leaders, me, nextCursor })
 })
 
 const getCustomerProfile = asyncHandler(async (req, res) => {
